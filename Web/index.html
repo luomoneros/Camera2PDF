@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>camera2pdf</title>
+<meta name="description" content="Scanner di documenti per telefono: si scatta o si sceglie la foto di un foglio, i bordi vengono trovati da soli, la prospettiva si raddrizza e si salva un PDF con più pagine. Una planimetria si mette in scala da quote note o dal formato del foglio, per misurare distanze e aree. Angoli regolabili con lente, filtri colore, grigi e bianco e nero. Simile a CamScanner, HP Smart, document scanner, photo to PDF.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a3fe0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scanner PDF">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1220);--ink:light-dark(#11152a,#f1f3fb);--mut:light-dark(#555b73,#a9b0c8);--pri:light-dark(#1a3fe0,#3f63ff);--soft:light-dark(#e9edff,#1d2340);--stage:light-dark(#d9dff8,#171c33);--hot:#ff4a3d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,.btn{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:48px;padding:0 18px;border:0;border-radius:12px;background:var(--soft);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center;touch-action:manipulation}
+.pri{background:var(--pri);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+:is(button,input,select,a):focus-visible,input:focus-visible+.btn{outline:3px solid var(--hot);outline-offset:2px}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.bar>*{flex:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+
+<style>
+#start{background:var(--pri);color:#fff;overflow:auto}
+#start .art{flex:1 1 300px;min-height:230px;display:block;width:100%}
+#start .txt{padding:8px 24px 20px;max-width:560px;width:100%;margin:0 auto}
+#start h1{font-size:clamp(32px,9vw,46px);line-height:1.05;margin:0 0 10px;letter-spacing:-.02em;text-wrap:balance}
+#start p{margin:0;font-size:17px}
+#start .bar{background:none;max-width:560px;width:100%;margin:0 auto;flex-direction:column}
+#start .btn{background:#fff;color:#1a3fe0;min-height:56px;flex:none}
+#start .btn.alt{background:#ffffff26;color:#fff}
+#start small{font-size:14px;text-align:center}
+</style>
+<main id="start" class="view">
+<svg class="art" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<rect x="-400" width="1200" height="300" fill="#1a3fe0"/><path d="M-400 205 800 120V300H-400z" fill="#1433bd"/>
+<path d="M128 62 292 40 322 262 88 270z" fill="#0e2590" transform="translate(12 12)"/>
+<path d="M128 62 292 40 322 262 88 270z" fill="#fff"/><path d="M292 40 322 262 88 270z" fill="#e8ecfb"/>
+<path d="M150 86 218 77" stroke="#1a3fe0" stroke-width="11"/>
+<path d="M146 112 278 97M143 130 281 116M139 148 262 136M134 182 289 170M130 201 292 190M126 220 294 211M122 239 230 234" stroke="#9aa6d6" stroke-width="5"/>
+<path d="M128 62 292 40 322 262 88 270z" fill="none" stroke="#ff4a3d" stroke-width="3"/>
+<g fill="#fff" stroke="#ff4a3d" stroke-width="4"><circle cx="128" cy="62" r="9"/><circle cx="292" cy="40" r="9"/><circle cx="322" cy="262" r="9"/><circle cx="88" cy="270" r="9"/></g>
+</svg>
+<div class="txt"><h1>Dalla foto al PDF</h1><p>Fotografa il foglio, anche storto. I bordi vengono trovati da soli e la pagina esce dritta e pulita.</p></div>
+<div class="bar">
+<input class="sr" type="file" id="cam" accept="image/*" capture="environment"><label class="btn" for="cam"><svg class="i"><use href="#cm"/></svg>Scatta una foto</label>
+<input class="sr" type="file" id="gal" accept="image/*" multiple><label class="btn alt" for="gal"><svg class="i"><use href="#im"/></svg>Scegli dalle foto</label>
+<small>Le foto restano su questo dispositivo.</small>
+</div>
+</main>
+
+<style>
+.stage{flex:1;min-height:0;position:relative;background:var(--stage);overflow:hidden}
+#crop .stage{touch-action:none;user-select:none;-webkit-user-select:none}
+#cimg{position:absolute;display:block}
+#ov{position:absolute;inset:0;width:100%;height:100%}
+#ov .shade{fill:#080b1a;opacity:.5;fill-rule:evenodd}#ov .q{fill:none;stroke:var(--hot);stroke-width:2.5}
+.h{position:absolute;width:44px;height:44px;min-height:0;padding:0;margin:-22px 0 0 -22px;background:none;border-radius:50%;touch-action:none}
+.h::after{content:"";width:22px;height:22px;border-radius:50%;background:#fff;border:4px solid var(--hot)}
+.h.e::after{width:26px;height:10px;border-radius:6px;background:var(--hot);border:0;transform:rotate(var(--a))}
+#lens{position:absolute;top:12px;width:132px;height:132px;border-radius:50%;border:4px solid #fff;box-shadow:0 4px 18px #0006;pointer-events:none}
+.note{margin:0;padding:10px 16px 0;font-size:15px;color:var(--mut);text-align:center}
+.tools{display:flex;gap:4px;padding:8px 10px 0;justify-content:center}
+.tools button{flex:1 1 0;max-width:110px;flex-direction:column;gap:4px;font-size:13px;background:none;padding:6px 2px;min-height:56px}
+</style>
+<section id="crop" class="view" hidden aria-label="Regola i bordi">
+<div class="stage" id="cst"><canvas id="cimg"></canvas><svg id="ov" aria-hidden="true"><path class="shade"/><path class="q"/></svg><canvas id="lens" width="264" height="264" hidden></canvas></div>
+<p class="note" id="cnote" role="status"></p>
+<div class="tools">
+<button id="cauto"><svg class="i"><use href="#au"/></svg>Trova bordi</button>
+<button id="cfull"><svg class="i"><use href="#fu"/></svg>Foto intera</button>
+<button id="crot"><svg class="i"><use href="#ro"/></svg>Ruota</button>
+</div>
+<div class="bar"><button id="ccancel">Annulla</button><button id="cok" class="pri">Continua</button></div>
+</section>
+
+<style>
+header{display:flex;align-items:center;gap:10px;padding:8px 16px;min-height:56px}
+header h2{font-size:20px;margin:0;flex:1}
+#pst{display:grid;place-items:center;padding:16px}
+#pimg{max-width:100%;max-height:100%;min-height:0;box-shadow:0 6px 24px #0a103040;background:#fff;display:block}
+#pst.busy #pimg{opacity:.45}
+#busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#11152a;color:#fff;border-radius:12px;padding:10px 16px;font-weight:600;white-space:nowrap}
+.seg{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 0;scrollbar-width:none}
+.seg button{flex:1 0 auto;min-height:44px;padding:0 14px;font-size:15px}
+.seg [aria-pressed=true]{background:var(--pri);color:#fff}
+#adj{padding:8px 16px 0;display:grid;gap:4px}
+#adj label{display:grid;grid-template-columns:96px minmax(0,1fr) 40px;align-items:center;font-size:15px;min-height:44px}
+input[type=range]{accent-color:var(--pri);width:100%;height:32px;margin:0}output{text-align:right;font-variant-numeric:tabular-nums}
+#strip{display:flex;gap:10px;overflow-x:auto;padding:10px 16px 4px;scrollbar-width:none}
+#strip button{flex:none;width:52px;height:68px;min-height:0;padding:0;position:relative;border-radius:6px;background:var(--stage) center/contain no-repeat;box-shadow:0 0 0 1px var(--stage)}
+#strip [aria-current=true]{box-shadow:0 0 0 3px var(--pri)}
+#strip span{position:absolute;right:3px;bottom:3px;background:#11152a;color:#fff;font-size:13px;line-height:18px;min-width:18px;border-radius:9px;padding:0 4px}
+#doc .tools{gap:0;padding-top:4px}
+@media(min-width:800px){.tools,.seg,.bar{max-width:760px;width:100%;margin:0 auto}#adj{max-width:760px;width:100%;margin:0 auto}}
+</style>
+<section id="doc" class="view" hidden aria-label="Documento">
+<header><h2 id="count"></h2><button id="new">Nuovo</button></header>
+<div class="stage" id="pst"><img id="pimg" alt="Anteprima della pagina"><div id="busy" role="status" hidden></div></div>
+<div class="seg" id="filt"></div>
+<div id="adj" hidden>
+<label>Luminosità<input type="range" id="br" min="-50" max="50"><output id="bro"></output></label>
+<label>Contrasto<input type="range" id="ct" min="-50" max="50"><output id="cto"></output></label>
+<button id="all">Applica aspetto a tutte le pagine</button>
+</div>
+<div class="tools">
+<button id="tcrop"><svg class="i"><use href="#cr"/></svg>Bordi</button>
+<button id="trot"><svg class="i"><use href="#ro"/></svg>Ruota</button>
+<button id="tadj" aria-expanded="false"><svg class="i"><use href="#ad"/></svg>Regola</button>
+<button id="tmis"><svg class="i"><use href="#mi"/></svg>Misure</button>
+<button id="tl"><svg class="i"><use href="#le"/></svg>Prima</button>
+<button id="tr"><svg class="i"><use href="#ri"/></svg>Dopo</button>
+<button id="tdel"><svg class="i"><use href="#de"/></svg>Elimina</button>
+</div>
+<div id="strip" aria-label="Pagine"></div>
+<div class="bar"><button id="add"><svg class="i"><use href="#pl"/></svg>Pagina</button><button id="save" class="pri"><svg class="i"><use href="#dl"/></svg>Salva PDF</button></div>
+</section>
+
+<style>
+#mis header{padding-right:16px}
+#mst{touch-action:none;user-select:none;-webkit-user-select:none}
+#mcv{position:absolute;inset:0;width:100%;height:100%}
+#zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+#zoom button{min-width:48px;padding:0 10px;background:var(--bg);box-shadow:0 2px 8px #0003}
+#mnote{margin:0;min-height:54px;padding:10px 16px 0;font-size:15px;text-align:center}#mnote b{font-size:20px;font-variant-numeric:tabular-nums}
+#sp{padding:10px 16px 0;display:grid;gap:8px;max-height:36vh;overflow:auto;max-width:760px;width:100%;margin:0 auto}
+#sp .g{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:10px;align-items:end}
+#sp label.f,#sp .f{display:grid;gap:3px;font-weight:600;font-size:14px}
+#n1{display:flex;align-items:center;gap:6px}
+#refs{display:grid;gap:6px}
+#refs div{display:grid;grid-template-columns:64px 100px minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:14px}
+#refs input{height:44px}#refs button{padding:0;min-height:44px}
+</style>
+<section id="mis" class="view" hidden aria-label="Scala e misure">
+<header><h2>Scala e misure</h2><button id="mok" class="pri">Fine</button></header>
+<div class="stage" id="mst"><canvas id="mcv" role="img" aria-label="Disegno da misurare"></canvas><div id="zoom"><button id="zo" aria-label="Riduci">−</button><button id="zf">Tutto</button><button id="zi" aria-label="Ingrandisci">+</button></div></div>
+<p id="mnote" role="status"></p>
+<div id="sp">
+<div class="g"><label class="f">Come metto in scala<select id="sm"><option value="q">Da quote note sul disegno</option><option value="f">Dal formato del foglio</option></select></label>
+<label class="f">Scala<span id="n1">1:<input type="text" id="sn" inputmode="numeric" autocomplete="off"></span></label></div>
+<label class="f" id="sfl">Formato del foglio<select id="sf"><option>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option><option value="x">Altro</option></select></label>
+<div class="g" id="sx" style="grid-template-columns:1fr 1fr"><label class="f">Lato lungo, mm<input type="text" id="sw" inputmode="decimal" autocomplete="off"></label><label class="f">Lato corto, mm<input type="text" id="sh" inputmode="decimal" autocomplete="off"></label></div>
+<div id="refs"></div>
+</div>
+<div class="seg" id="mm"><button data-m="s">Scala</button><button data-m="d">Distanza</button><button data-m="a">Area</button></div>
+<div class="bar"><button id="mun">Annulla ultimo</button><button id="mcl" class="pri">Chiudi area</button></div>
+</section>
+</div>
+
+<style>
+dialog{border:0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));background:var(--bg);color:var(--ink);width:100%;max-width:520px;margin:auto auto 0;border-radius:20px 20px 0 0}
+@media(min-width:600px){dialog{margin:auto;border-radius:20px}}
+dialog::backdrop{background:#080b1a99}
+dialog h2{margin:0 0 14px;font-size:22px}
+dialog form,dialog .col{display:grid;gap:12px}
+dialog label.f{display:grid;gap:5px;font-weight:600;font-size:15px}
+input[type=text],select{font-family:inherit;font-size:16px;height:48px;border:1.5px solid var(--mut);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#msg{margin:0;font-size:15px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom,0px));margin:auto;max-width:440px;background:#11152a;color:#fff;border-radius:12px;padding:6px 6px 6px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;box-shadow:0 4px 20px #0005}
+#toast button{background:none;color:#a9baff;min-height:44px}
+</style>
+<dialog id="dadd" aria-labelledby="ha"><h2 id="ha">Aggiungi pagine</h2><div class="col">
+<label class="btn pri" for="cam"><svg class="i"><use href="#cm"/></svg>Scatta una foto</label>
+<label class="btn" for="gal"><svg class="i"><use href="#im"/></svg>Scegli dalle foto</label>
+<button data-x>Annulla</button></div></dialog>
+<dialog id="dnew" aria-labelledby="hn"><h2 id="hn">Iniziare un nuovo documento?</h2><div class="col"><p style="margin:0">Le pagine attuali verranno eliminate. Salva prima il PDF se ti serve.</p><div class="row"><button data-x>Annulla</button><button id="newok" class="pri">Elimina e inizia</button></div></div></dialog>
+<dialog id="dsave" aria-labelledby="hs"><h2 id="hs">Salva PDF</h2><form id="fsave">
+<label class="f">Nome del file<input type="text" id="name" autocomplete="off" enterkeyhint="done"></label>
+<label class="f">Formato pagina<select id="fmt"><option value="auto">Automatico: A4 se il foglio lo è</option><option value="a4">Tutte le pagine in A4</option></select></label>
+<label class="f">Qualità<select id="qual"><option value="1754">Leggera, 150 dpi (per e-mail)</option><option value="2339">Normale, 200 dpi</option><option value="3508">Alta, 300 dpi (per stampa)</option></select></label>
+<p id="msg" role="status"></p>
+<div class="row"><button type="button" data-x>Chiudi</button><button id="go" class="pri">Crea PDF</button></div>
+</form></dialog>
+<div id="toast" role="status" hidden><span></span><button hidden>Annulla</button></div>
+
+<svg hidden><defs>
+<symbol id="cm" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+<symbol id="im" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 4"/><circle cx="16" cy="9" r="1"/></symbol>
+<symbol id="au" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9l9-1 0 8-10 0z"/></symbol>
+<symbol id="fu" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></symbol>
+<symbol id="ro" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></symbol>
+<symbol id="cr" viewBox="0 0 24 24"><path d="M7 2v15h15M2 7h15v15"/></symbol>
+<symbol id="ad" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h2M12 16h8"/><circle cx="16" cy="8" r="2.5"/><circle cx="9" cy="16" r="2.5"/></symbol>
+<symbol id="mi" viewBox="0 0 24 24"><path d="M2 8h20v8H2zM6 8v4M10 8v3M14 8v4M18 8v3"/></symbol>
+<symbol id="le" viewBox="0 0 24 24"><path d="M20 12H5M11 6l-6 6 6 6"/></symbol>
+<symbol id="ri" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+<symbol id="de" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="pl" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="dl" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+</defs></svg>
+
+<script>
+/* Elaborazione immagini. Gira dentro un Web Worker: nessuna libreria esterna. */
+function core(){
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+  // Riduce l'immagine e separa i canali
+  function shrink(d,w,h,L){
+    const k=Math.max(1,Math.max(w,h)/L),W=Math.round(w/k),H=Math.round(h/k),p=[0,1,2].map(()=>new Float32Array(W*H));
+    for(let y=0;y<H;y++){const y0=Math.floor(y*h/H),y1=Math.max(y0+1,Math.floor((y+1)*h/H));
+      for(let x=0;x<W;x++){const x0=Math.floor(x*w/W),x1=Math.max(x0+1,Math.floor((x+1)*w/W));let r=0,g=0,b=0,n=0;
+        for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){const o=(j*w+i)*4;r+=d[o];g+=d[o+1];b+=d[o+2];n++}
+        const q=y*W+x;p[0][q]=r/n;p[1][q]=g/n;p[2][q]=b/n}}
+    return{p,W,H}}
+  function pass(a,W,H,r,f){ // filtro separabile su finestra
+    const t=new Float32Array(W*H),o=new Float32Array(W*H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=a[y*W+x];for(let i=Math.max(0,x-r),e=Math.min(W-1,x+r);i<=e;i++)v=f(v,a[y*W+i]);t[y*W+x]=v}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=t[y*W+x];for(let i=Math.max(0,y-r),e=Math.min(H-1,y+r);i<=e;i++)v=f(v,t[i*W+x]);o[y*W+x]=v}
+    return o}
+  const mx=(a,b)=>a>b?a:b,mn=(a,b)=>a<b?a:b;
+  function blur(a,W,H){const t=new Float32Array(W*H),o=new Float32Array(W*H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const q=y*W+x;t[q]=(a[x?q-1:q]+2*a[q]+a[x<W-1?q+1:q])/4}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const q=y*W+x;o[q]=(t[y?q-W:q]+2*t[q]+t[y<H-1?q+W:q])/4}
+    return o}
+
+  // Trova il quadrilatero del foglio: chiusura (toglie il testo), gradiente, Hough, scelta del miglior quadrilatero
+  function detect(d,w,h){
+    const{p,W,H}=shrink(d,w,h,420),N=W*H,gx=new Float32Array(N),gy=new Float32Array(N),mg=new Float32Array(N);
+    for(const c of p){let a=blur(pass(pass(c,W,H,4,mx),W,H,4,mn),W,H);
+      for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const q=y*W+x,
+        X=(a[q+1-W]+2*a[q+1]+a[q+1+W]-a[q-1-W]-2*a[q-1]-a[q-1+W])/4,Y=(a[q+W-1]+2*a[q+W]+a[q+W+1]-a[q-W-1]-2*a[q-W]-a[q-W+1])/4,m=Math.hypot(X,Y);
+        if(m>mg[q]){mg[q]=m;gx[q]=X;gy[q]=Y}}}
+    const pts=[];
+    for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){const q=y*W+x,m=mg[q];if(m<3)continue;
+      const dx=Math.round(gx[q]/m),dy=Math.round(gy[q]/m),s=dy*W+dx;if(m>=mg[q+s]&&m>mg[q-s])pts.push(q)}
+    pts.sort((a,b)=>mg[b]-mg[a]);if(pts.length>7000)pts.length=7000;
+    const D=Math.ceil(Math.hypot(W,H)),R=2*D+1,A=new Float32Array(180*R),C=[],S=[];
+    for(let t=0;t<180;t++){C[t]=Math.cos(t*Math.PI/180);S[t]=Math.sin(t*Math.PI/180)}
+    for(const q of pts){const x=q%W,y=(q-x)/W,m=mg[q],t0=Math.round(Math.atan2(gy[q],gx[q])*180/Math.PI),v=.5+Math.min(1,m/25);
+      for(let k=-3;k<=3;k++){const t=((t0+k)%180+180)%180;A[t*R+Math.round(x*C[t]+y*S[t])+D]+=v}}
+    const lines=[];
+    for(let n=0;n<34;n++){let b=0,bi=-1;for(let i=0;i<A.length;i++)if(A[i]>b){b=A[i];bi=i}
+      if(bi<0||b<Math.min(W,H)*.1)break;
+      const t=Math.floor(bi/R),r=bi%R-D;lines.push({a:C[t],b:S[t],r,t});
+      for(let k=-4;k<=4;k++){let tt=t+k,rr=r;if(tt<0){tt+=180;rr=-r}else if(tt>179){tt-=180;rr=-r}
+        for(let j=-5;j<=5;j++){const c=rr+D+j;if(c>=0&&c<R)A[tt*R+c]=0}}}
+    lines.push({a:1,b:0,r:1,t:0,z:1},{a:1,b:0,r:W-2,t:0,z:1},{a:0,b:1,r:1,t:90,z:1},{a:0,b:1,r:H-2,t:90,z:1});
+    const ad=(p,q)=>{const v=Math.abs(p-q);return Math.min(v,180-v)},pairs=[],mid=l=>l.r-(l.a*W/2+l.b*H/2);
+    for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){const u=lines[i],v=lines[j];if(ad(u.t,v.t)>32)continue;
+      const s=u.a*v.a+u.b*v.b<0?-1:1;if(Math.abs(mid(u)-s*mid(v))<Math.min(W,H)*.18)continue;pairs.push([u,v])}
+    const X=(u,v)=>{const q=u.a*v.b-u.b*v.a;return[(u.r*v.b-v.r*u.b)/q,(v.r*u.a-u.r*v.a)/q]};
+    const side=(P,Q,cx,cy,l)=>{let nx=-(Q[1]-P[1]),ny=Q[0]-P[0],n=Math.hypot(nx,ny);nx/=n;ny/=n;
+      if((cx-P[0])*nx+(cy-P[1])*ny<0){nx=-nx;ny=-ny}
+      if(l.z)return[.45,.1];
+      const K=28;let s=0,st=0;for(let k=1;k<K;k++){const f=k/K,x=P[0]+(Q[0]-P[0])*f,y=P[1]+(Q[1]-P[1])*f;let bv=0,bs=0;
+        for(let o=-2;o<=2;o++){const xi=Math.round(x+nx*o),yi=Math.round(y+ny*o);if(xi<1||yi<1||xi>=W-1||yi>=H-1)continue;
+          const q=yi*W+xi,g=gx[q]*nx+gy[q]*ny,m=Math.abs(g);if(m>bv&&m>mg[q]*.85){bv=m;bs=g}}
+        if(bv>3){s+=bs>0?1:.65;st+=Math.min(1,bv/25)}}
+      return[s/(K-1),st/(K-1)]};
+    let best=null;const mgn=.03*Math.max(W,H),memo=new Map;lines.forEach((l,i)=>l.i=i);
+    for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){const[a,b]=pairs[i],[c,e]=pairs[j];
+      if(ad(a.t,c.t)<50||ad(a.t,e.t)<50||ad(b.t,c.t)<50||ad(b.t,e.t)<50)continue;
+      if((a.z||0)+(b.z||0)+(c.z||0)+(e.z||0)>2)continue;
+      const q=[X(a,c),X(a,e),X(b,e),X(b,c)];
+      if(q.some(v=>!(v[0]>-mgn&&v[1]>-mgn&&v[0]<W+mgn&&v[1]<H+mgn)))continue;
+      let ar=0,sg=0,ok=1;for(let k=0;k<4;k++){const u=q[k],v=q[(k+1)%4],z=q[(k+2)%4];ar+=u[0]*v[1]-v[0]*u[1];
+        const s=Math.sign((v[0]-u[0])*(z[1]-v[1])-(v[1]-u[1])*(z[0]-v[0]));if(sg&&s!==sg)ok=0;sg=s}
+      ar=Math.abs(ar)/2/N;if(!ok||ar<.08)continue;
+      const cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4,ub=.45+.55*Math.sqrt(ar);
+      if(best&&ub*1.2<best.s)continue;
+      const L=[a,e,b,c];let m=0,lo=1,st=0;
+      for(let k=0;k<4;k++){const[s,t]=side(q[k],q[(k+1)%4],cx,cy,L[k]);m+=s/4;st+=t/4;if(s<lo)lo=s}
+      const s=(.5*m+.5*lo+.2*st)*ub;if(!best||s>best.s)best={s,q,m,lo}}
+    const kx=w/W,ky=h/H;
+    if(!best||best.lo<.3||best.m<.5)return{ok:false,quad:[[.04,.04],[.96,.04],[.96,.96],[.04,.96]]};
+    let q=order(best.q.map(v=>[(v[0]+.5)*kx-.5,(v[1]+.5)*ky-.5]));q=refine(d,w,h,q,Math.max(kx,ky)*3.5).map(v=>[v[0]+.5,v[1]+.5]); // da indici di pixel a coordinate
+    return{ok:true,s:best.s,quad:q.map(v=>[Math.min(1,Math.max(0,v[0]/w)),Math.min(1,Math.max(0,v[1]/h))])}}
+
+  function order(q){ // alto-sx, alto-dx, basso-dx, basso-sx
+    const cx=q.reduce((s,v)=>s+v[0],0)/4,cy=q.reduce((s,v)=>s+v[1],0)/4;
+    q=q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+    let k=0;for(let i=1;i<4;i++)if(q[i][0]+q[i][1]<q[k][0]+q[k][1])k=i;
+    return[0,1,2,3].map(i=>q[(k+i)%4])}
+
+  // Riallinea ogni lato sull'immagine più grande con una retta robusta
+  function refine(d,w,h,q,R){
+    const cx=q.reduce((s,v)=>s+v[0],0)/4,cy=q.reduce((s,v)=>s+v[1],0)/4,T=Math.ceil(R),B=Math.max(2,Math.round(R/4));
+    const L=q.map((P,k)=>{const Q=q[(k+1)%4],ln=Math.hypot(Q[0]-P[0],Q[1]-P[1]),ux=(Q[0]-P[0])/ln,uy=(Q[1]-P[1])/ln;let nx=-uy,ny=ux;
+      if((cx-P[0])*nx+(cy-P[1])*ny<0){nx=-nx;ny=-ny}
+      const s=[];
+      for(let i=0;i<90;i++){const t=ln*(.04+.92*i/89),v=[];
+        for(let o=-T-B;o<=T+B;o++){let r=0,g=0,b=0,n=0;for(let e=-1;e<=1;e++){const x=Math.round(P[0]+ux*(t+e*2)+nx*o),y=Math.round(P[1]+uy*(t+e*2)+ny*o);if(x<0||y<0||x>=w||y>=h)continue;const z=(y*w+x)*4;r+=d[z];g+=d[z+1];b+=d[z+2];n++}
+          v.push(n?[r/n,g/n,b/n]:null)}
+        let bv=6,bo=null;for(let c=B;c<v.length-B;c++){let m=0;for(let ch=0;ch<3;ch++){let a=0,ok=1;for(let j=0;j<B;j++){const i1=v[c+j],i0=v[c-1-j];if(!i1||!i0){ok=0;break}a+=i1[ch]-i0[ch]}if(ok){a/=B;const e=a>0?a:-a*.7;if(e>m)m=e}}
+          m*=1-.35*Math.abs(c-T-B)/T;if(m>bv){bv=m;bo=c-T-B-.5}}
+        if(bo!==null)s.push([t,bo,1])}
+      let a=0,b=0;if(s.length>25){let bi=-1;
+        for(let i=0;i<s.length;i+=2)for(let j=i+12;j<s.length;j+=4){const m=(s[j][1]-s[i][1])/(s[j][0]-s[i][0]),c=s[i][1]-m*s[i][0];let n=0;for(const z of s)if(Math.abs(z[1]-m*z[0]-c)<1.6)n++;if(n>bi){bi=n;a=m;b=c}}
+        if(bi<s.length*.3){a=0;b=0}else for(let it=0;it<3;it++){let n=0,x=0,y=0,xx=0,xy=0;for(const z of s)if(Math.abs(z[1]-a*z[0]-b)<2.2){n++;x+=z[0];y+=z[1];xx+=z[0]*z[0];xy+=z[0]*z[1]}
+          const dd=n*xx-x*x;if(n>5&&dd){a=(n*xy-x*y)/dd;b=(y-a*x)/n}}}
+      const p0=[P[0]+nx*b,P[1]+ny*b],p1=[Q[0]+nx*(a*ln+b),Q[1]+ny*(a*ln+b)];return cross([...p0,1],[...p1,1])});
+    return q.map((P,k)=>{const c=cross(L[(k+3)%4],L[k]),x=c[0]/c[2],y=c[1]/c[2];return Math.hypot(x-P[0],y-P[1])<R*3?[x,y]:P})}
+
+  // Rapporto reale larghezza/altezza dalla prospettiva (Zhang)
+  function aspect(q,w,h){
+    const c=v=>[v[0]-w/2,v[1]-h/2,1],m1=c(q[0]),m2=c(q[1]),m4=c(q[2]),m3=c(q[3]),x14=cross(m1,m4),
+      k2=dot(x14,m3)/dot(cross(m2,m4),m3),k3=dot(x14,m2)/dot(cross(m3,m4),m2),n2=m2.map((v,i)=>k2*v-m1[i]),n3=m3.map((v,i)=>k3*v-m1[i]),L=Math.max(w,h);
+    let f=0;const f2=-(n2[0]*n3[0]+n2[1]*n3[1])/(n2[2]*n3[2]);if(Math.abs(n2[2]*n3[2])>.004&&f2>0)f=Math.sqrt(f2)/L;
+    if(!(f>.55&&f<2))f=.72;f*=L;
+    const g=n=>(n[0]*n[0]+n[1]*n[1])/(f*f)+n[2]*n[2],r=Math.sqrt(g(n2)/g(n3));return r>.05&&r<20?r:1}
+  function geom(q,w,h){let r=aspect(q,w,h);const l=Math.max(r,1/r),a4=l>1.31&&l<1.52;if(a4)r=r>1?Math.SQRT2:1/Math.SQRT2;return{r,a4}}
+
+  function hom(q){ // omografia quadrato unitario -> quadrilatero
+    const[a,b,c,e]=q,dx1=b[0]-c[0],dx2=e[0]-c[0],sx=a[0]-b[0]+c[0]-e[0],dy1=b[1]-c[1],dy2=e[1]-c[1],sy=a[1]-b[1]+c[1]-e[1],dn=dx1*dy2-dx2*dy1,
+      g=(sx*dy2-dx2*sy)/dn,k=(dx1*sy-sx*dy1)/dn,A=b[0]-a[0]+g*b[0],B=e[0]-a[0]+k*e[0],D=b[1]-a[1]+g*b[1],E=e[1]-a[1]+k*e[1];
+    return[A,B,a[0],D,E,a[1],g,k,1]}
+  const inv=m=>{const[a,b,c,d,e,f,g,h,i]=m;return[e*i-f*h,c*h-b*i,b*f-c*e,f*g-d*i,a*i-c*g,c*d-a*f,d*h-e*g,b*g-a*h,a*e-b*d]};
+  const map=(m,p)=>{const t=m[6]*p[0]+m[7]*p[1]+m[8];return[(m[0]*p[0]+m[1]*p[1]+m[2])/t,(m[3]*p[0]+m[4]*p[1]+m[5])/t]};
+  function warp(d,w,h,q,W,H){
+    const[a,b,c,e]=q,[A,B,,D,E,,g,k]=hom(q),
+      o=new Uint8ClampedArray(W*H*4),dist=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]),
+      ss=Math.max((dist(a,b)+dist(c,e))/2/W,(dist(b,c)+dist(a,e))/2/H)>1.5?2:1,n=ss*ss;
+    for(let y=0,z=0;y<H;y++)for(let x=0;x<W;x++,z+=4){let r=0,gg=0,bb=0;
+      for(let s=0;s<n;s++){const u=(x+((s%ss)+.5)/ss)/W,v=(y+((s/ss|0)+.5)/ss)/H,t=1/(g*u+k*v+1);
+        let X=(A*u+B*v+a[0])*t-.5,Y=(D*u+E*v+a[1])*t-.5;X=X<0?0:X>w-1.001?w-1.001:X;Y=Y<0?0:Y>h-1.001?h-1.001:Y;
+        const xi=X|0,yi=Y|0,fx=X-xi,fy=Y-yi,i=(yi*w+xi)*4,j=i+w*4,p=(1-fx)*(1-fy),q1=fx*(1-fy),q2=(1-fx)*fy,q3=fx*fy;
+        r+=d[i]*p+d[i+4]*q1+d[j]*q2+d[j+4]*q3;gg+=d[i+1]*p+d[i+5]*q1+d[j+1]*q2+d[j+5]*q3;bb+=d[i+2]*p+d[i+6]*q1+d[j+2]*q2+d[j+6]*q3}
+      o[z]=r/n;o[z+1]=gg/n;o[z+2]=bb/n;o[z+3]=255}
+    return o}
+
+  // Mappa della luce sulla carta: percentile alto per blocco, poi allargata e sfumata
+  function light(d,W,H){
+    const S=Math.max(8,Math.round(Math.max(W,H)/70)),w=Math.ceil(W/S),h=Math.ceil(H/S),p=[0,1,2].map(()=>new Float32Array(w*h)),hs=new Uint32Array(256),wd=[],ms=[],tp=[],mask=new Float32Array(w*h);
+    for(let c=0;c<3;c++){for(let y=0;y<h;y++)for(let x=0;x<w;x++){hs.fill(0);let n=0;
+        for(let j=y*S,e=Math.min(H,j+S);j<e;j+=2)for(let i=x*S,f=Math.min(W,i+S);i<f;i+=2){hs[d[(j*W+i)*4+c]]++;n++}
+        let a=0,v=255;for(;v>0;v--){a+=hs[v];if(a>=n*.2)break}p[c][y*w+x]=v}
+      const top=Float32Array.from(p[c]).sort()[Math.floor(w*h*.85)];
+      let m=pass(pass(p[c],w,h,3,mx),w,h,2,mn);
+      // zone molto piu scure della carta vicina sono fotografie, non ombre: li vale la luce della carta
+      wd.push(pass(pass(p[c],w,h,14,mx),w,h,14,mn));ms.push(m);tp.push(top);const near=pass(pass(p[c],w,h,1,mx),w,h,1,mn);for(let i=0;i<m.length;i++)if(near[i]<wd[c][i]*.58)mask[i]=1}
+    // maschera unica per i tre canali, con i buchi (visi, cieli chiari) riempiti
+    const ph=pass(pass(pass(mask,w,h,7,mx),w,h,7,mn),w,h,1,mx);
+    for(let c=0;c<3;c++){let m=ms[c].map((v,i)=>Math.max(ph[i]?wd[c][i]:v,tp[c]*.42,24));
+      for(let i=0;i<4;i++)m=blur(m,w,h);p[c]=m}
+    return{p,w,h,S}}
+
+  function enhance(src,W,H,mode,br,ct){
+    const o=new Uint8ClampedArray(src.length),flat=mode!=='foto',L=flat&&light(src,W,H),bn=mode==='bn',gr=mode==='grigi'||bn;
+    const lut=new Uint8ClampedArray(1024),k=1+ct/60*(ct>0?1.4:.8);
+    for(let i=0;i<1024;i++){let v=i/800;
+      if(bn){v=Math.min(1,Math.max(0,(v-.5)/.3));v=v*v*(3-2*v)}
+      else if(flat){v=Math.min(1,Math.max(0,(v-.1)/.83));v=Math.pow(v,1.25)}
+      else v=i/1023;
+      if(bn){const c=.65+(ct-br)/250,u=Math.min(1,Math.max(0,(i/800-c+.13)/.26));v=u*u*(3-2*u)}
+      else v=(v-(flat?.75:.5))*k+(flat?.75:.5)+br/130;
+      lut[i]=v*255}
+    const at=(m,x,y)=>{const{w,h,S}=L;let X=(x+.5)/S-.5,Y=(y+.5)/S-.5;X=X<0?0:X>w-1?w-1:X;Y=Y<0?0:Y>h-1?h-1:Y;const i=Math.min(X|0,Math.max(0,w-2)),j=Math.min(Y|0,Math.max(0,h-2)),f=X-i,g=Y-j,q=j*w+i,r=w>1?1:0,s=h>1?w:0;return(m[q]*(1-f)+m[q+r]*f)*(1-g)+(m[q+s]*(1-f)+m[q+s+r]*f)*g};
+    const ST=8,g=[0,0,0],e=[0,0,0],row=W*4;
+    for(let y=0;y<H;y++)for(let x0=0;x0<W;x0+=ST){
+      if(flat)for(let c=0;c<3;c++){g[c]=800/at(L.p[c],x0,y);e[c]=(800/at(L.p[c],x0+ST,y)-g[c])/ST}
+      for(let x=x0,E=Math.min(W,x0+ST);x<E;x++){const z=(y*W+x)*4;let r=src[z],G=src[z+1],b=src[z+2];
+        if(!flat){r*=4.0118;G*=4.0118;b*=4.0118}
+        else{ // nitidezza sulla luminanza, poi divisione per la luce della carta
+          if(x&&y&&x<W-1&&y<H-1){const s=.35*(G*4-src[z-3]-src[z+5]-src[z+1-row]-src[z+1+row])/2;r+=s;G+=s;b+=s}
+          const t=x-x0;r*=g[0]+e[0]*t;G*=g[1]+e[1]*t;b*=g[2]+e[2]*t}
+        if(gr)r=G=b=r*.299+G*.587+b*.114;
+        o[z]=lut[r<0?0:r>1023?1023:r|0];o[z+1]=lut[G<0?0:G>1023?1023:G|0];o[z+2]=lut[b<0?0:b>1023?1023:b|0];o[z+3]=255}}
+    return o}
+
+  function render(s,p,max){ // p: quad normalizzato, rot, filtro
+    let q=p.quad.map(v=>[v[0]*s.w,v[1]*s.h]);if(!p.exact){const o=q;q=o.map((v,i)=>v.map((a,k)=>a+(o[(i+2)%4][k]-a)*.0025))} // margine minimo: niente filo di tavolo sul bordo
+    const G=p.ratio?{r:p.ratio,a4:false}:geom(q,s.w,s.h),dist=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]);
+    let W=Math.max(dist(q[0],q[1]),dist(q[3],q[2])),H=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));
+    if(W/H>G.r)H=W/G.r;else W=H*G.r;
+    const k=(p.rot||0)&3;q=q.map((_,i)=>q[(i-k+4)%4]);if(k&1)[W,H]=[H,W];
+    const f=Math.min(1.25,max/Math.max(W,H));W=Math.max(8,Math.round(W*f));H=Math.max(8,Math.round(H*f));
+    return{w:W,h:H,a4:G.a4,ar:s.w/s.h,data:enhance(warp(s.d,s.w,s.h,q,W,H),W,H,p.filter,p.br,p.ct)}}
+  return{detect,render,geom,aspect,hom,inv,map}
+}
+</script>
+
+<script>
+{
+const $=i=>document.getElementById(i),MAXSRC=4032;
+/* ---------- worker ---------- */
+const wk=new Worker(URL.createObjectURL(new Blob([`const C=(${core})();let src=null;onmessage=e=>{const m=e.data;try{
+ if(m.op==='detect')postMessage({n:m.n,r:C.detect(m.d,m.w,m.h)});
+ else{if(m.src)src=m.src;const r=C.render(src,m.p,m.max);postMessage({n:m.n,r},[r.data.buffer])}
+}catch(x){postMessage({n:m.n,e:String(x)})}}`],{type:'text/javascript'})));
+let seq=0,srcId=null,q=Promise.resolve();const wait={};
+wk.onmessage=e=>{const m=e.data,p=wait[m.n];delete wait[m.n];m.e?p[1](Error(m.e)):p[0](m.r)};
+wk.onerror=()=>{for(const n in wait){wait[n][1](Error('worker'));delete wait[n]}};
+const call=(m,t)=>new Promise((a,b)=>{m.n=++seq;wait[m.n]=[a,b];wk.postMessage(m,t||[])});
+const serial=f=>{const r=q.then(f);q=r.catch(()=>{});return r};
+
+/* ---------- immagini ---------- */
+const decode=async blob=>{const u=URL.createObjectURL(blob),i=new Image;try{i.src=u;await i.decode();return i}finally{setTimeout(()=>URL.revokeObjectURL(u),2000)}};
+const toCanvas=(im,max)=>{const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height,k=Math.min(1,max/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c};
+const pix=c=>c.getContext('2d').getImageData(0,0,c.width,c.height),free=c=>{c.width=c.height=0};
+const jpg=(c,k)=>new Promise((a,b)=>c.toBlob(v=>v?a(v):b(Error('jpeg')),'image/jpeg',k));
+async function detect(canvas){const c=toCanvas(canvas,1400),d=pix(c),r=await call({op:'detect',d:d.data,w:c.width,h:c.height},[d.data.buffer]);free(c);return r}
+const M=core();
+const render=(p,max,exact)=>serial(async()=>{let src;if(srcId!==p.id){srcId=null;const c=toCanvas(await decode(p.blob),MAXSRC),d=pix(c);src={d:d.data,w:c.width,h:c.height};free(c)}
+  const r=await call({op:'render',src,max,p:{quad:p.quad,rot:p.rot,filter:p.filter,br:p.br,ct:p.ct,exact:exact||!!scaleOf(p),ratio:scaleOf(p)?.r}},src?[src.d.buffer]:[]);srcId=p.id;p.ar=r.ar;
+  const c=document.createElement('canvas');c.width=r.w;c.height=r.h;c.getContext('2d').putImageData(new ImageData(r.data,r.w,r.h),0,0);return{c,a4:r.a4}});
+
+/* ---------- memoria locale: le pagine sopravvivono a un ricaricamento ---------- */
+const dbp=new Promise(r=>{try{const o=indexedDB.open('scanner-pdf',1);o.onupgradeneeded=()=>o.result.createObjectStore('p',{keyPath:'id'});o.onsuccess=()=>r(o.result);o.onerror=()=>r(null)}catch{r(null)}});
+const store=async f=>{try{const d=await dbp;if(d)return await new Promise((a,b)=>{const t=d.transaction('p','readwrite'),r=f(t.objectStore('p'));t.oncomplete=()=>a(r&&r.result);t.onerror=t.onabort=()=>b(t.error)})}catch{}};
+const keep=()=>pages.forEach((p,i)=>store(s=>s.put({id:p.id,ord:i,blob:p.blob,quad:p.quad,rot:p.rot,filter:p.filter,br:p.br,ct:p.ct,ar:p.ar,sc:p.sc,ms:p.ms})));
+const pref={get:(k,d)=>{try{return localStorage.getItem('scan-'+k)??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem('scan-'+k,v)}catch{}}};
+
+/* ---------- stato e viste ---------- */
+let pages=[],cur=0;
+const show=v=>['start','crop','doc','mis'].forEach(i=>$(i).hidden=i!==v);
+const F=[['colore','Colore'],['foto','Originale'],['grigi','Grigi'],['bn','Bianco e nero']];
+$('filt').innerHTML=F.map(f=>`<button data-f="${f[0]}">${f[1]}</button>`).join('');
+let tt;function toast(m,undo){const t=$('toast');t.firstElementChild.textContent=m;const b=t.lastElementChild;b.hidden=!undo;b.onclick=()=>{t.hidden=true;undo()};t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,undo?6000:3500)}
+const busy=m=>{$('busy').hidden=!m;$('busy').textContent=m||'';$('pst').classList.toggle('busy',!!m)};
+
+function draw(){
+  if(!pages.length){show('start');return}
+  cur=Math.max(0,Math.min(cur,pages.length-1));const p=pages[cur];show('doc');
+  const S=scaleOf(p);$('count').textContent=(pages.length>1?`Pagina ${cur+1} di ${pages.length}`:'1 pagina')+(S?`, scala 1:${S.n}`:'');
+  for(const b of $('filt').children)b.setAttribute('aria-pressed',b.dataset.f===p.filter);
+  for(const k of['br','ct']){$(k).value=p[k];$(k+'o').textContent=p[k]>0?'+'+p[k]:p[k]}
+  $('tl').disabled=!cur;$('tr').disabled=cur===pages.length-1;$('all').hidden=pages.length<2;
+  const s=$('strip');s.hidden=pages.length<2;s.replaceChildren(...pages.map((g,i)=>{const b=document.createElement('button'),n=document.createElement('span');b.setAttribute('aria-label','Pagina '+(i+1));b.setAttribute('aria-current',i===cur);if(g.url)b.style.backgroundImage=`url(${g.url})`;n.textContent=i+1;b.append(n);b.onclick=()=>{cur=i;draw()};return b}));
+  s.children[cur]?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(p.url)$('pimg').src=p.url;else $('pimg').removeAttribute('src');
+  $('pimg').hidden=!p.url;if(!p.url||p.dirty)refresh(p)}
+async function refresh(p){
+  const v=p.v=(p.v||0)+1;if(p===pages[cur])busy('Elaboro la pagina…');
+  try{const r=await render(p,1500);if(v!==p.v){free(r.c);return}const b=await jpg(r.c,.88);free(r.c);if(v!==p.v)return;
+    if(p.url)URL.revokeObjectURL(p.url);p.url=URL.createObjectURL(b);p.dirty=false;
+    if(p===pages[cur])busy();if(!$('doc').hidden)draw()}
+  catch(e){if(p===pages[cur]){busy();toast('Non riesco a elaborare questa pagina.')}}}
+let ct;const change=(p,o,slow)=>{Object.assign(p,o);p.dirty=true;clearTimeout(ct);const go=()=>{keep();draw()};slow?ct=setTimeout(go,180):go()};
+
+/* ---------- importazione ---------- */
+async function load(files){
+  $('dadd').close();files=[...files];if(!files.length)return;let bad=0,first=null;const solo=files.length===1,was=$('start').hidden?'doc':'start';
+  show('doc');$('pimg').hidden=true;$('count').textContent='Importazione';
+  for(let i=0;i<files.length;i++){busy(solo?'Cerco i bordi del foglio…':`Foto ${i+1} di ${files.length}…`);
+    try{const im=await decode(files[i]),big=Math.max(im.naturalWidth,im.naturalHeight)>MAXSRC,c=toCanvas(im,MAXSRC),blob=big||!/jpe?g|png|webp/.test(files[i].type)?await jpg(c,.93):files[i],r=await detect(c);
+      const p={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),blob,quad:r.quad,rot:0,filter:pref.get('filter','colore'),br:0,ct:0,found:r.ok};
+      if(solo){busy();return openCrop(p,true,c)}
+      free(c);pages.push(p);first??=pages.length-1}
+    catch{bad++}}
+  busy();if(first!=null){cur=first;keep()}
+  if(pages.length)draw();else show(was);
+  const nf=pages.slice(first??pages.length).filter(p=>!p.found).length;
+  if(bad)toast(bad===1?'Una foto non è leggibile e non è stata aggiunta.':bad+' foto non sono leggibili e non sono state aggiunte.');
+  else if(nf)toast(nf===1?'In una pagina non ho trovato i bordi: controllala con Bordi.':`In ${nf} pagine non ho trovato i bordi: controllale con Bordi.`);
+  for(const p of pages)if(!p.url)await refresh(p)}
+for(const i of['cam','gal'])$(i).onchange=e=>{const f=[...e.target.files];e.target.value='';load(f)};
+
+/* ---------- ritaglio ---------- */
+let K=null; // {p,isNew,quad,rot,img,x,y,s}
+const hs=[0,1,2,3,4,5,6,7].map(i=>{const b=document.createElement('button');b.className=i>3?'h e':'h';b.setAttribute('aria-label',i>3?['Lato alto','Lato destro','Lato basso','Lato sinistro'][i-4]:['Angolo in alto a sinistra','Angolo in alto a destra','Angolo in basso a destra','Angolo in basso a sinistra'][i]);$('cst').append(b);
+  b.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d){e.preventDefault();const m=e.shiftKey?10:1;move(i,K.quad.map(v=>[...v]),d[0]*m,d[1]*m);place()}};return b});
+async function openCrop(p,isNew,canvas){
+  K={p,isNew,quad:p.quad.map(v=>[...v]),rot:p.rot};
+  if(!canvas)canvas=toCanvas(await decode(p.blob),2400);
+  K.full=canvas;const s=toCanvas(canvas,1400),c=$('cimg');c.width=s.width;c.height=s.height;c.getContext('2d').drawImage(s,0,0);free(s);
+  show('crop');note(isNew?p.found:null);place()}
+const note=ok=>$('cnote').textContent=ok===false?'Bordi non trovati: trascina gli angoli sul foglio.':ok?'Bordi trovati. Se serve, trascina angoli e lati.':'Trascina gli angoli o i lati per regolare.';
+function place(){
+  if(!K||$('crop').hidden)return;const st=$('cst'),W=st.clientWidth,H=st.clientHeight,c=$('cimg'),m=26,r=K.rot&1,w=r?c.height:c.width,h=r?c.width:c.height,s=Math.min((W-2*m)/w,(H-2*m)/h);
+  Object.assign(K,{s,W,H,cw:c.width*s,ch:c.height*s});
+  c.style.cssText=`width:${K.cw}px;height:${K.ch}px;left:${(W-K.cw)/2}px;top:${(H-K.ch)/2}px;transform:rotate(${K.rot*90}deg)`;
+  const P=K.quad.map(scr),d='M'+P.map(v=>v.join(' ')).join('L')+'z';
+  $('ov').children[0].setAttribute('d',`M0 0H${W}V${H}H0z${d}`);$('ov').children[1].setAttribute('d',d);
+  hs.forEach((b,i)=>{const a=P[i%4],z=P[(i+1)%4],v=i>3?[(a[0]+z[0])/2,(a[1]+z[1])/2]:a;b.style.left=v[0]+'px';b.style.top=v[1]+'px';if(i>3)b.style.setProperty('--a',Math.atan2(z[1]-a[1],z[0]-a[0])+'rad')})}
+const turn=(x,y,k)=>{for(k=(k%4+4)%4;k--;)[x,y]=[-y,x];return[x,y]};
+const scr=v=>{const[x,y]=turn((v[0]-.5)*K.cw,(v[1]-.5)*K.ch,K.rot);return[x+K.W/2,y+K.H/2]};
+function move(i,q0,dx,dy){[dx,dy]=turn(dx,dy,-K.rot);dx/=K.cw;dy/=K.ch;const ids=i>3?[i-4,(i-3)%4]:[i];
+  if(i>3){const a=q0[ids[0]],b=q0[ids[1]];let nx=-(b[1]-a[1])*K.ch,ny=(b[0]-a[0])*K.cw;const n=Math.hypot(nx,ny)||1;nx/=n;ny/=n;const t=dx*K.cw*nx+dy*K.ch*ny;dx=t*nx/K.cw;dy=t*ny/K.ch}
+  const q=q0.map(v=>[...v]);for(const k of ids)q[k]=[Math.min(1,Math.max(0,q[k][0]+dx)),Math.min(1,Math.max(0,q[k][1]+dy))];
+  // resta convesso
+  for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],c=q[(k+2)%4];if((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])<.002)return}
+  K.quad=q}
+function lens(i){const L=$('lens');if(i==null||i>3){L.hidden=true;return}
+  L.hidden=false;const v=K.quad[i],p=scr(v),x=L.getContext('2d'),f=K.full,z=2.6*K.cw/f.width*2;L.style.left=p[0]<K.W/2?K.W-144+'px':'12px';
+  x.setTransform(1,0,0,1,0,0);x.fillStyle='#222';x.fillRect(0,0,264,264);x.translate(132,132);x.rotate(K.rot*Math.PI/2);x.scale(z,z);x.imageSmoothingQuality='high';x.drawImage(f,-v[0]*f.width,-v[1]*f.height);
+  x.strokeStyle='#ff4a3d';x.lineWidth=4/z;x.beginPath();for(const n of[(i+3)%4,(i+1)%4]){const u=K.quad[n];x.moveTo(0,0);x.lineTo((u[0]-v[0])*f.width,(u[1]-v[1])*f.height)}x.stroke()}
+let drag=null;const st=$('cst');
+st.addEventListener('pointerdown',e=>{if(!K||drag)return;const r=st.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=70,bi=-1;
+  hs.forEach((h,i)=>{const d=Math.hypot(parseFloat(h.style.left)-x,parseFloat(h.style.top)-y)+(i>3?14:0);if(d<b){b=d;bi=i}});if(bi<0)return;
+  e.preventDefault();drag={i:bi,x:e.clientX,y:e.clientY,q:K.quad,id:e.pointerId};try{st.setPointerCapture(e.pointerId)}catch{}lens(bi)});
+st.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;move(drag.i,drag.q,e.clientX-drag.x,e.clientY-drag.y);place();lens(drag.i)});
+const end=()=>{drag=null;lens()};st.addEventListener('pointerup',end);st.addEventListener('pointercancel',end);
+const ro=new ResizeObserver(()=>place());ro.observe(st);
+$('cauto').onclick=async()=>{$('cnote').textContent='Cerco i bordi…';const k=K;try{const r=await detect(k.full);if(K!==k)return;if(r.ok)k.quad=r.quad;note(r.ok);place()}catch{note(false)}};
+$('cfull').onclick=()=>{K.quad=[[0,0],[1,0],[1,1],[0,1]];note();place()};
+$('crot').onclick=()=>{K.rot=(K.rot+1)%4;place()};
+const closeCrop=()=>{free(K.full);K=null;draw()};
+$('ccancel').onclick=()=>closeCrop();
+$('cok').onclick=()=>{const{p,isNew,quad,rot}=K;p.quad=quad;p.rot=rot;p.dirty=true;if(isNew){pages.push(p);cur=pages.length-1}keep();closeCrop()};
+
+/* ---------- documento ---------- */
+$('filt').onclick=e=>{const f=e.target.dataset.f;if(f){pref.set('filter',f);change(pages[cur],{filter:f})}};
+for(const k of['br','ct'])$(k).oninput=e=>{const v=+e.target.value;$(k+'o').textContent=v>0?'+'+v:v;change(pages[cur],{[k]:v},true)};
+$('all').onclick=()=>{const{filter,br,ct}=pages[cur];pages.forEach(p=>{if(p!==pages[cur]){Object.assign(p,{filter,br,ct});p.dirty=true}});keep();draw();toast('Aspetto applicato a tutte le pagine.');(async()=>{for(const p of pages)if(p.dirty)await refresh(p)})()};
+$('tadj').onclick=()=>{const h=$('adj').hidden=!$('adj').hidden;$('tadj').setAttribute('aria-expanded',!h)};
+$('tcrop').onclick=()=>openCrop(pages[cur],false);
+$('trot').onclick=()=>change(pages[cur],{rot:(pages[cur].rot+1)%4});
+const swap=d=>{const j=cur+d;[pages[cur],pages[j]]=[pages[j],pages[cur]];cur=j;keep();draw()};$('tl').onclick=()=>swap(-1);$('tr').onclick=()=>swap(1);
+$('tdel').onclick=()=>{const i=cur,[p]=pages.splice(i,1);store(s=>s.delete(p.id));keep();draw();toast('Pagina eliminata.',()=>{pages.splice(i,0,p);cur=i;keep();draw()})};
+const modal=d=>$(d).showModal();
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+document.querySelectorAll('dialog').forEach(d=>d.onclick=e=>{if(e.target===d&&!making)d.close()});
+$('add').onclick=()=>modal('dadd');$('new').onclick=()=>modal('dnew');
+$('newok').onclick=()=>{pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));pages=[];cur=0;store(s=>s.clear());$('name').value='';$('dnew').close();draw()};
+
+/* ---------- scala e misure ---------- */
+/* p.sc = {m:'q'|'f', n, f, w, h, refs:[{pts:[a,b],l}]}, p.ms = [{t:'d'|'a',pts}]. I punti sono in coordinate della foto (0..1): restano giusti anche se cambi bordi o rotazione. */
+function scaleOf(p){
+  const s=p.sc;if(!s||!p.ar||!(s.n>0))return null;const k=1000,q=p.quad.map(v=>[v[0]*p.ar*k,v[1]*k]);let r=M.aspect(q,p.ar*k,k);
+  if(Math.abs(Math.max(r,1/r)/Math.SQRT2-1)<.015)r=r>1?Math.SQRT2:Math.SQRT1_2;
+  if(s.m==='f'){const A={A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]}[s.f]||[Math.max(s.w,s.h),Math.min(s.w,s.h)];if(!(A[1]>0))return null;
+    const[a,b]=r>=1?A:[A[1],A[0]];return{W:a*s.n/1000,H:b*s.n/1000,r:a/b,n:s.n,off:r/(a/b)-1,res:[]}}
+  const I=M.inv(M.hom(p.quad)),R=s.refs.filter(e=>e.l>0).map(e=>{const a=M.map(I,e.pts[0]),b=M.map(I,e.pts[1]);return{e,x:b[0]-a[0],y:b[1]-a[1],l:e.l}}).filter(e=>Math.hypot(e.x,e.y)>.002);
+  if(!R.length)return null;
+  let sl=0,ll=0;for(const e of R){const d=Math.hypot(e.x*r,e.y)/e.l;sl+=d;ll+=d*d}
+  let H=sl/ll,W=H*r,fix=0;
+  if(R.length>1){ // due o più quote in direzioni diverse: si correggono anche le proporzioni (minimi quadrati)
+    let a=0,b=0,c=0,u=0,v=0;for(const e of R){const i=(e.x*r/e.l)**2,j=(e.y/e.l)**2;a+=i*i;b+=i*j;c+=j*j;u+=i;v+=j}
+    const D=a*c-b*b;if(D>.15*a*c){const X=(u*c-v*b)/D,Y=(a*v-b*u)/D;if(X>0&&Y>0){const w=Math.sqrt(X)*r,h=Math.sqrt(Y);fix=w/h/r-1;if(Math.abs(fix)<.15){W=w;H=h}else fix=NaN}}}
+  return{W,H,r:W/H,n:s.n,fix,res:R.map(e=>[e.e,Math.hypot(e.x*W,e.y*H)-e.l])}}
+const num=v=>{v=String(v).trim().replace(/\s/g,'');if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');return+v||0},it=(v,d)=>v.toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d});
+let Z=null;const mst=$('mst'),mcv=$('mcv'),PT=new Map;
+$('tmis').onclick=async()=>{const p=pages[cur];busy('Apro il disegno…');
+  try{const{c}=await render(p,3500,true);busy();p.sc??={m:'q',n:+pref.get('n','100'),f:'A3',w:0,h:0,refs:[]};p.ms??=[];
+    Z={p,img:c,z:0,ox:0,oy:0,mode:scaleOf(p)?'d':'s',draft:[],act:null,pin:null};show('mis');panel();fit()}
+  catch{busy();toast('Non riesco ad aprire il disegno.')}};
+$('mok').onclick=()=>{const p=Z.p;free(Z.img);Z=null;PT.clear();if(!p.sc.refs.length&&p.sc.m==='q')delete p.sc;p.dirty=true;keep();draw()};
+function dims(){const{p}=Z,s=scaleOf(p);let r=s?s.r:(()=>{const q=p.quad.map(v=>[v[0]*p.ar*1e3,v[1]*1e3]);return M.aspect(q,p.ar*1e3,1e3)})();if(p.rot&1)r=1/r;return[1000*r,1000]}
+function fit(){if(!Z)return;const[w,h]=dims(),W=mst.clientWidth,H=mst.clientHeight;Z.z=Math.min((W-24)/w,(H-24)/h);Z.ox=(W-w*Z.z)/2;Z.oy=(H-h*Z.z)/2;Z.free=0;Z.vw=W;Z.vh=H;paint()}
+function resized(){if(!Z)return;const W=mst.clientWidth,H=mst.clientHeight;if(!Z.free&&!Z.act&&!PT.size)return fit();Z.ox+=(W-Z.vw)/2;Z.oy+=(H-Z.vh)/2;Z.vw=W;Z.vh=H;paint()}
+const rot=(x,y,k)=>{for(k&=3;k--;)[x,y]=[1-y,x];return[x,y]};
+const ps=v=>{const[u,w]=M.map(Z.I,v),[x,y]=rot(u,w,Z.p.rot),[a,b]=Z.d;return[x*a*Z.z+Z.ox,y*b*Z.z+Z.oy]};
+const sp=(X,Y)=>{const[a,b]=Z.d,[u,v]=rot(Math.min(1,Math.max(0,(X-Z.ox)/Z.z/a)),Math.min(1,Math.max(0,(Y-Z.oy)/Z.z/b)),4-(Z.p.rot&3));return M.map(Z.F,[u,v])};
+const real=(pts,S)=>pts.map(v=>{const[x,y]=M.map(Z.I,v);return[x*S.W,y*S.H]});
+const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const measure=(m,S)=>{const q=real(m.pts,S);if(m.t==='d')return{v:len(q[0],q[1]),s:it(len(q[0],q[1]),2)+' m'};let a=0,l=0;q.forEach((v,i)=>{const w=q[(i+1)%q.length];a+=v[0]*w[1]-w[0]*v[1];l+=len(v,w)});return{v:Math.abs(a/2),s:it(Math.abs(a/2),2)+' m²',per:it(l,2)+' m'}};
+let raf=0;const paint=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;Z&&paintNow()})};
+function paintNow(){
+  const W=mst.clientWidth,H=mst.clientHeight,D=Math.min(3,devicePixelRatio||1),x=mcv.getContext('2d');if(mcv.width!==Math.round(W*D)||mcv.height!==Math.round(H*D)){mcv.width=Math.round(W*D);mcv.height=Math.round(H*D)}
+  Z.F=M.hom(Z.p.quad);Z.I=M.inv(Z.F);Z.d=dims();const S=scaleOf(Z.p),A=Z.act;
+  const scene=k=>{x.imageSmoothingQuality='high';x.drawImage(Z.img,Z.ox,Z.oy,Z.d[0]*Z.z,Z.d[1]*Z.z);
+    const line=(pts,col,close,open)=>{const q=pts.map(ps);x.lineWidth=2.5/k;x.strokeStyle=col;x.beginPath();q.forEach((v,i)=>i?x.lineTo(...v):x.moveTo(...v));if(close){x.closePath();x.fillStyle=col+'26';x.fill()}x.stroke();
+      for(const v of q){const r=9/k;x.lineWidth=2/k;x.beginPath();x.arc(...v,r,0,7);x.moveTo(v[0]-r*1.5,v[1]);x.lineTo(v[0]+r*1.5,v[1]);x.moveTo(v[0],v[1]-r*1.5);x.lineTo(v[0],v[1]+r*1.5);x.stroke()}
+      return q};
+    const tag=(q,t,col)=>{if(k>1)return;const c=[q.reduce((s,v)=>s+v[0],0)/q.length,q.reduce((s,v)=>s+v[1],0)/q.length];x.font='600 14px system-ui,sans-serif';const w=x.measureText(t).width+14;x.fillStyle=col;x.beginPath();x.roundRect?x.roundRect(c[0]-w/2,c[1]-32,w,24,6):x.rect(c[0]-w/2,c[1]-32,w,24);x.fill();x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(t,c[0],c[1]-19.5)};
+    if(Z.mode==='s'&&Z.p.sc.m==='q')Z.p.sc.refs.forEach((e,i)=>tag(line(e.pts,'#d6281b'),e.l?it(e.l,2)+' m':'Quota '+(i+1),'#d6281b'));
+    if(Z.mode!=='s')for(const m of Z.p.ms)tag(line(m.pts,'#1a3fe0',m.t==='a'),S?measure(m,S).s:'?','#1a3fe0');
+    const dr=[...Z.draft];if(A?.fresh)dr.push(A.pt);if(dr.length)line(dr,Z.mode==='s'?'#d6281b':'#1a3fe0',Z.mode==='a'&&dr.length>2)};
+  x.setTransform(D,0,0,D,0,0);x.clearRect(0,0,W,H);scene(1);
+  if(A&&A.on){const c=ps(A.pt),R=72,k=Math.max(3,2.2/Z.z),cx=c[0]<W/2?W-R-10:R+10,cy=R+10;x.save();x.beginPath();x.arc(cx,cy,R,0,7);x.fillStyle='#222';x.fill();x.clip();x.translate(cx,cy);x.scale(k,k);x.translate(-c[0],-c[1]);scene(k);x.restore();x.lineWidth=4;x.strokeStyle='#fff';x.beginPath();x.arc(cx,cy,R,0,7);x.stroke();
+    x.lineWidth=1.2;x.strokeStyle='#d6281b';x.beginPath();x.moveTo(cx-R,cy);x.lineTo(cx+R,cy);x.moveTo(cx,cy-R);x.lineTo(cx,cy+R);x.stroke()}}
+const mpos=e=>{const r=mst.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const canPlace=()=>Z.mode==='s'?Z.p.sc.m==='q':!!scaleOf(Z.p);
+mst.addEventListener('pointerdown',e=>{if(!Z||e.target.closest('button'))return;e.preventDefault();document.activeElement?.blur?.();const c=mpos(e);PT.set(e.pointerId,c);try{mst.setPointerCapture(e.pointerId)}catch{}
+  if(PT.size===2){if(Z.act&&!Z.act.fresh)Z.act.pt.splice(0,2,...Z.act.old);Z.act=null;Z.free=1;const[a,b]=[...PT.values()];Z.pin={d:len(a,b),c:[(a[0]+b[0])/2,(a[1]+b[1])/2],z:Z.z,ox:Z.ox,oy:Z.oy};return paint()}
+  if(PT.size>1)return;
+  const all=[...Z.draft,...(Z.mode==='s'?(Z.p.sc.m==='q'?Z.p.sc.refs:[]):Z.p.ms).flatMap(m=>m.pts)];let h=null,b=24;for(const v of all){const s=ps(v),d=len(s,c);if(d<b){b=d;h=v}}
+  if(h&&Z.mode==='a'&&h===Z.draft[0]&&Z.draft.length>2){closeArea();return}
+  // su un punto esistente: trascinare sposta quelli dell'ultima misura, un tocco fermo riparte da li (stesso spigolo)
+  if(h){const s=ps(h),o=[s[0]-c[0],s[1]-c[1]],L=(Z.mode==='s'?Z.p.sc.refs:Z.p.ms).at(-1),mine=Z.draft.includes(h)||!Z.draft.length&&L?.pts.includes(h);Z.act=mine?{pt:h,old:[...h],off:o,on:true,c0:c,far:0}:{pt:[...h],fresh:true,off:o,on:true,c0:c,far:0,old:[...h]}}
+  else if(canPlace())Z.act={pt:sp(...c),fresh:true,off:[0,0],on:true};else {Z.act={pan:c};Z.free=1}
+  paint()});
+mst.addEventListener('pointermove',e=>{if(!Z||!PT.has(e.pointerId))return;const c=mpos(e);PT.set(e.pointerId,c);
+  if(Z.pin&&PT.size>1){const[a,b]=[...PT.values()],P=Z.pin,z=Math.min(40,Math.max(.05,P.z*len(a,b)/P.d)),k=z/P.z;Z.z=z;Z.ox=(a[0]+b[0])/2-(P.c[0]-P.ox)*k;Z.oy=(a[1]+b[1])/2-(P.c[1]-P.oy)*k}
+  else if(Z.act?.pan){Z.ox+=c[0]-Z.act.pan[0];Z.oy+=c[1]-Z.act.pan[1];Z.act.pan=c}
+  else if(Z.act){if(Z.act.c0&&!Z.act.far){if(len(c,Z.act.c0)<7)return;Z.act.far=1;if(Z.act.fresh)Z.act.off=[0,0]}Z.act.pt.splice(0,2,...sp(c[0]+Z.act.off[0],c[1]+Z.act.off[1]));info()}
+  paint()});
+const mup=e=>{if(!Z||!PT.delete(e.pointerId))return;if(Z.pin){if(!PT.size)Z.pin=null;return}
+  const A=Z.act;Z.act=null;if(A?.pt){if(A.c0&&!A.far&&!A.fresh&&!Z.draft.length&&canPlace()&&e.type==='pointerup'){A.pt=[...A.pt];A.fresh=true}if(A.fresh&&e.type==='pointerup'){Z.draft.push(A.pt);
+      if(Z.draft.length===2&&Z.mode!=='a'){const pts=Z.draft;Z.draft=[];if(Z.mode==='d')Z.p.ms.push({t:'d',pts});else{Z.p.sc.refs.push({pts,l:0});keep();panel();$('refs').lastElementChild?.querySelector('input').focus();return paint()}}}
+    keep();panel()}paint()};
+mst.addEventListener('pointerup',mup);mst.addEventListener('pointercancel',mup);
+const zoomAt=(k,c=[mst.clientWidth/2,mst.clientHeight/2])=>{Z.free=1;const z=Math.min(40,Math.max(.05,Z.z*k));k=z/Z.z;Z.z=z;Z.ox=c[0]-(c[0]-Z.ox)*k;Z.oy=c[1]-(c[1]-Z.oy)*k;paint()};
+mst.addEventListener('wheel',e=>{if(!Z)return;e.preventDefault();zoomAt(Math.exp(-e.deltaY*.002),mpos(e))},{passive:false});
+$('zi').onclick=()=>zoomAt(1.6);$('zo').onclick=()=>zoomAt(1/1.6);$('zf').onclick=fit;const rm=new ResizeObserver(resized);rm.observe(mst);
+const closeArea=()=>{Z.p.ms.push({t:'a',pts:Z.draft});Z.draft=[];Z.act=null;keep();panel();paint()};$('mcl').onclick=closeArea;
+$('mun').onclick=()=>{if(Z.draft.length)Z.draft.pop();else(Z.mode==='s'?Z.p.sc.refs:Z.p.ms).pop();keep();panel();paint()};
+$('mm').onclick=e=>{const m=e.target.dataset.m;if(m&&!e.target.disabled){Z.mode=m;Z.draft=[];panel();paint()}};
+function info(){ // riga di stato
+  const p=Z.p,s=p.sc,S=scaleOf(p),n=$('mnote');let t='',b='';
+  if(Z.mode==='s'){
+    if(s.m==='f')t=!S?'Scrivi le misure del foglio e la scala.':Math.abs(S.off)>.04?`Il ritaglio ha proporzioni diverse dal formato scelto (${it(Math.abs(S.off)*100,0)}%). Controlla i bordi o il formato.`:'Scala impostata. Controllala misurando una quota che conosci.';
+    else if(!s.refs.length)t=Z.draft.length?'Ora il secondo estremo della quota.':'Tieni premuto e fai scorrere il dito sul primo estremo di una quota. Due dita per ingrandire.';
+    else if(!S)t='Scrivi quanti metri misura la quota tracciata.';
+    else if(Number.isNaN(S.fix))t='Le quote non sono coerenti tra loro. Controlla valori ed estremi.';
+    else if(S.res.length<2)t='Scala impostata. Aggiungi una seconda quota, perpendicolare alla prima, per correggere anche le proporzioni.';
+    else{const w=Math.max(...S.res.map(e=>Math.abs(e[1]/e[0].l)))*100;t=S.fix?`Proporzioni corrette dello ${it(Math.abs(S.fix)*100,1)}%. `:'';t+=S.res.length>2||!S.fix?`Scarto massimo sulle quote: ${it(w,1)}%.`:'Una terza quota ti dice quanto è precisa.'}}
+  else{const d=Z.draft.length||Z.act?.fresh,m=[...p.ms].reverse().find(m=>m.t===Z.mode);
+    const live=Z.act?.fresh?[...Z.draft,Z.act.pt]:Z.draft;
+    if(Z.mode==='d'&&live.length===2)b=measure({t:'d',pts:live},S).s;
+    else if(Z.mode==='a'&&live.length>2){const r=measure({t:'a',pts:live},S);b=r.s;t=' perimetro '+r.per}
+    else if(d)t=Z.mode==='d'?'Ora il secondo punto.':'Continua con gli altri vertici.';
+    else if(m){const r=measure(m,S);b=r.s;t=r.per?' perimetro '+r.per:''}
+    else t=Z.mode==='d'?'Tocca i due estremi. Tieni premuto per la lente.':'Tocca i vertici, poi Chiudi area.'}
+  n.replaceChildren(...(b?[Object.assign(document.createElement('b'),{textContent:b})]:[]),t)}
+function panel(){
+  const p=Z.p,s=p.sc,S=scaleOf(p),q=s.m==='q';if(!S&&Z.mode!=='s')Z.mode='s';
+  for(const b of $('mm').children){b.setAttribute('aria-pressed',b.dataset.m===Z.mode);b.disabled=!S&&b.dataset.m!=='s'}
+  $('sp').hidden=Z.mode!=='s';$('sm').value=s.m;$('sf').value=s.f;$('sfl').hidden=q;$('sx').hidden=q||s.f!=='x';$('refs').hidden=!q;
+  for(const[i,v]of[['sn',s.n],['sw',s.w],['sh',s.h]])if(document.activeElement!==$(i))$(i).value=v?String(v).replace('.',','):'';
+  $('mcl').hidden=Z.mode!=='a';$('mcl').disabled=Z.draft.length<3;$('mun').disabled=!Z.draft.length&&!(Z.mode==='s'?q&&s.refs.length:p.ms.length);
+  const R=$('refs');if(R.children.length!==s.refs.length)R.replaceChildren(...s.refs.map((e,i)=>{const d=document.createElement('div'),l=document.createElement('span'),f=document.createElement('input'),o=document.createElement('span'),x=document.createElement('button');
+    l.textContent='Quota '+(i+1);f.type='text';f.inputMode='decimal';f.placeholder='metri';f.autocomplete='off';f.setAttribute('aria-label','Lunghezza reale della quota '+(i+1)+' in metri');x.textContent='Togli';x.style.fontSize='13px';f.oninput=()=>{e.l=num(f.value);keep();panel();paint()};x.onclick=()=>{s.refs.splice(s.refs.indexOf(e),1);R.replaceChildren();keep();panel();paint()};d.append(l,f,o,x);return d}));
+  s.refs.forEach((e,i)=>{const d=R.children[i],f=d.children[1];if(document.activeElement!==f)f.value=e.l?String(e.l).replace('.',','):'';const v=S?.res.find(x=>x[0]===e);d.children[2].textContent=v&&S.res.length>1?`m, scarto ${it(v[1]*100,1)} cm`:'m'});
+  info()}
+$('sm').onchange=e=>{Z.p.sc.m=e.target.value;Z.draft=[];keep();panel();fit()};$('sf').onchange=e=>{Z.p.sc.f=e.target.value;keep();panel();paint()};
+$('sn').oninput=e=>{Z.p.sc.n=num(e.target.value);if(Z.p.sc.n)pref.set('n',Z.p.sc.n);keep();panel();paint()};
+for(const[i,k]of[['sw','w'],['sh','h']])$(i).oninput=e=>{Z.p.sc[k]=num(e.target.value);keep();panel();paint()};
+
+/* ---------- PDF ---------- */
+function makePdf(im,title){ // im: [{jpg:Uint8Array,w,h,pw,ph,x,y,iw,ih}], misure in punti
+  const te=new TextEncoder,out=[],off=[];let n=0;const w=s=>{const b=typeof s==='string'?te.encode(s):s;out.push(b);n+=b.length},f=v=>(+v).toFixed(2),obj=(i,s)=>{off[i]=n;w(i+' 0 obj\n'+s+'\nendobj\n')};
+  // dizionario Measure: Acrobat e simili leggono da qui la scala e misurano direttamente in metri
+  const nf=(u,c,d)=>`[<</Type/NumberFormat/U(${u})/C ${c}/F/D/D ${d}/RD(,)/RT(.)>>]`,
+    vp=p=>`/VP[<</Type/Viewport/BBox[0 0 ${f(p.pw)} ${f(p.ph)}]/Name(Disegno)/Measure<</Type/Measure/Subtype/RL/R(1:${p.n})/X${nf('m',(.0254/72*p.n).toFixed(9),1000)}/D${nf('m',1,1000)}/A${nf('m\\262',1,100)}>>>>]`;
+  w('%'+'PDF-1.6\n');w(new Uint8Array([37,226,227,207,211,10]));
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,`<</Type/Pages/Count ${im.length}/Kids[${im.map((_,i)=>4+i*3+' 0 R').join(' ')}]>>`);
+  const d=new Date,z=v=>String(v).padStart(2,'0'),hex='FEFF'+[...Array(title.length)].map((_,i)=>title.charCodeAt(i).toString(16).padStart(4,'0')).join('');
+  obj(3,`<</Title<${hex}>/CreationDate(D:${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())})>>`);
+  im.forEach((p,i)=>{const o=4+i*3,c=`q ${f(p.iw)} 0 0 ${f(p.ih)} ${f(p.x)} ${f(p.y)} cm /I Do Q`;
+    obj(o,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${f(p.pw)} ${f(p.ph)}]${p.n?vp(p):''}/Resources<</XObject<</I ${o+2} 0 R>>>>/Contents ${o+1} 0 R>>`);
+    obj(o+1,`<</Length ${c.length}>>\nstream\n${c}\nendstream`);
+    off[o+2]=n;w(`${o+2} 0 obj\n<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.jpg.length}>>\nstream\n`);w(p.jpg);w('\nendstream\nendobj\n')});
+  const x=n,N=4+im.length*3;w(`xref\n0 ${N}\n0000000000 65535 f \n`);for(let i=1;i<N;i++)w(String(off[i]).padStart(10,'0')+' 00000 n \n');
+  w(`trailer\n<</Size ${N}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF\n`);return new Blob(out,{type:'application/pdf'})}
+async function build(){
+  const max=+$('qual').value,all=$('fmt').value==='a4',im=[],S=595.28,T=841.89;
+  for(let i=0;i<pages.length;i++){$('msg').textContent=`Preparo la pagina ${i+1} di ${pages.length}…`;
+    const sc=scaleOf(pages[i]),mmL=sc&&Math.max(sc.W,sc.H)/sc.n*1000,{c,a4}=await render(pages[i],sc?Math.min(4300,Math.max(1200,mmL/25.4*max/11.69)):max),b=new Uint8Array(await(await jpg(c,max>3000?.86:.8)).arrayBuffer()),w=c.width,h=c.height,land=w>h;free(c);
+    let pw=land?T:S,ph=land?S:T;const k=Math.min(pw/w,ph/h);let iw=w*k,ih=h*k;
+    if(sc){const t=pages[i].rot&1,q=v=>v/sc.n*1000/25.4*72;pw=iw=q(t?sc.H:sc.W);ph=ih=q(t?sc.W:sc.H)}
+    else if(a4){iw=pw;ih=ph}else if(!all){pw=iw;ph=ih}
+    im.push({jpg:b,w,h,pw,ph,iw,ih,x:(pw-iw)/2,y:(ph-ih)/2,n:sc&&sc.n})}
+  return makePdf(im,$('name').value)}
+let ready=null,making=false;
+const nat=window.webkit?.messageHandlers?.camera2pdf; // presente solo nell'app iOS: apre il menu Condividi nativo
+const stale=()=>{ready=null;$('go').textContent='Crea PDF';$('msg').textContent=''};
+$('save').onclick=()=>{const d=new Date,z=v=>String(v).padStart(2,'0');if(!$('name').value)$('name').value=`Scansione ${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+  $('qual').value=pref.get('qual','2339');$('fmt').value=pref.get('fmt','auto');stale();modal('dsave');$('go').focus()};
+for(const k of['qual','fmt'])$(k).onchange=e=>{pref.set(k,e.target.value);stale()};
+$('name').oninput=stale;
+const size=b=>b>1048576?(b/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(b/1024))+' KB';
+$('dsave').addEventListener('cancel',e=>{if(making)e.preventDefault()});
+$('fsave').onsubmit=async e=>{e.preventDefault();if(making)return;const fn=($('name').value.trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\.pdf$/i,'')||'Scansione')+'.pdf';
+  const dis=v=>{making=v;$('dsave').querySelectorAll('button,input,select').forEach(b=>b.disabled=v)};
+  try{
+    if(!ready){dis(true);ready=await build();dis(false);$('go').textContent='Salva il file';$('msg').textContent=`PDF pronto: ${pages.length===1?'1 pagina':pages.length+' pagine'}, ${size(ready.size)}.`+(pages.some(p=>scaleOf(p))?' Per stampare in scala scegli Dimensioni effettive (100%).':'');
+      if(!nat)return} // nel browser la condivisione richiede un nuovo tocco
+    await deliver(fn)}
+  catch(x){dis(false);$('msg').textContent=ready?'File non salvato. Tocca di nuovo Salva il file per riprovare.':'Qualcosa è andato storto. Riprova con una qualità più leggera.'}};
+async function deliver(fn){
+  if(nat){const url=await new Promise((a,b)=>{const f=new FileReader;f.onload=()=>a(f.result);f.onerror=()=>b(f.error);f.readAsDataURL(ready)});
+    if(await nat.postMessage({name:fn,data:url.slice(url.indexOf(',')+1)})){$('dsave').close();toast('PDF pronto: '+fn)}
+    return}
+  const f=new File([ready],fn,{type:'application/pdf'});
+    if(navigator.canShare?.({files:[f]})&&matchMedia('(pointer:coarse)').matches)await navigator.share({files:[f]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(ready);a.download=fn;a.click()}
+  $('dsave').close();toast('PDF pronto: '+fn)}
+
+/* ---------- ripresa ---------- */
+store(s=>s.getAll()).then(r=>{if(r?.length&&!pages.length&&!K){pages=r.sort((a,b)=>a.ord-b.ord);draw();(async()=>{for(const p of pages)if(!p.url)await refresh(p)})()}});
+}
+</script>
+</body>
+</html>

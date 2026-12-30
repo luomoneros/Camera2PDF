@@ -1,0 +1,36 @@
+# Codemagic: compila camera2pdf su un Mac nel cloud, firmata con un profilo Ad Hoc.
+# Prima della prima build servono il bundle ID, il profilo Ad Hoc e il certificato: vedi LEGGIMI.md
+
+workflows:
+  adhoc:
+    name: camera2pdf › Ad Hoc
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      ios_signing:                     # certificato e profilo presi da Code signing identities
+        distribution_type: ad_hoc
+        bundle_identifier: it.eros.camera2pdf
+    triggering:
+      events: []          # avvio solo manuale dal sito di Codemagic
+    scripts:
+      - name: Genera il progetto Xcode
+        script: |
+          set -ex
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${BUILD_NUMBER}\"/" project.yml
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Applica il profilo di firma
+        script: |
+          set -ex
+          xcode-project use-profiles
+
+      - name: Compila e firma l'IPA
+        script: |
+          set -ex
+          xcode-project build-ipa --project camera2pdf.xcodeproj --scheme camera2pdf
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log

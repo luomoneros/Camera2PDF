@@ -1,0 +1,49 @@
+name: camera2pdf
+options:
+  bundleIdPrefix: it.eros
+  deploymentTarget:
+    iOS: "16.4"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  camera2pdf:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Web
+        type: folder          # copiata così com'è nell'app
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: it.eros.camera2pdf
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: camera2pdf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: it
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: "La fotocamera serve per fotografare i documenti da trasformare in PDF."
+        ITSAppUsesNonExemptEncryption: false
+
+schemes:
+  camera2pdf:
+    build:
+      targets:
+        camera2pdf: all
+    archive:
+      config: Release
